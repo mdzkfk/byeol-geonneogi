@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<script type="module">
+  import { createSDK } from "https://h5sdk.onestore.net/lib/v1.1.0/onestore-h5-sdk.min.js";
+  const sdk = createSDK();
+  const game = fn => { if (window.__byeol && window.__byeol.pause) fn(window.__byeol); else window.addEventListener('byeol:ready', () => fn(window.__byeol), { once: true }); };
+  sdk.on("pause", () => game(g => g.pause()));
+  sdk.on("resume", () => game(g => g.resume()));
+  sdk.on("exit", () => { if (window.__byeol && window.__byeol.save) window.__byeol.save(); }); // 동기 저장만 (0.5초 안)
+  sdk.onBackPressed(() => !!(window.__byeol && window.__byeol.back && window.__byeol.back() === true));
+  sdk.initializeAsync()
+    .then(info => {
+      if (info.err) return;
+      sdk.setLoadingProgress(100);
+      return sdk.startGameAsync();
+    })
+    .catch(e => console.error("onestore sdk", e && e.reason, e && e.message));
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>별 건너기</title>
+<meta name="claude:search" content="별 건너기는 한 손가락으로 하는 밤하늘 아케이드 게임이다. 불씨가 별 둘레를 돌다가 화면을 누르면 곧게 날아가 다음 별에 붙고, 아래에서 차오르는 먹구름을 피해 위로 올라간다. 흔들리는 별, 숨 쉬는 별, 꺼지는 별, 옆바람, 가시별이 차례로 나오는 여덟 하늘 여정과 끝없는 하늘이 있고, 가야금·대금·아쟁·장구로 연주한 한국 궁중풍 음악이 하늘마다 바뀌며 깔린다. 쪽빛 하늘, 금빛 별, 붓글씨 제목의 한국화 느낌이며 원 버튼 타이밍 게임, 궤도 점프 게임이라고도 부를 수 있다.">
+<style>
+:root{
+  /* 배치: 화면 전체가 하늘 캔버스. 글자는 왼쪽 위(제목·점수)와 왼쪽 아래(고르기·결과)에만 얹고, 붉은 낙관 하나로 힘을 준다 */
+  --ink:#05060c;
+  --indigo:#0b1a3a;
+  --paper:#f4ecd8;
+  --mist:rgba(244,236,216,.68);
+  --gold:#f2c66d;
+  --seal:#d8432f;
+  --acc:242,198,109;
+  --display:"Nanum Brush Script","Gungsuh","Batang",serif;
+  --body:"Hahmlet","Noto Serif KR","Batang","Malgun Gothic",serif;
+  --colx:0px; --colw:100%;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--ink);color:var(--paper);font-family:var(--body);
+  overflow:hidden;position:relative;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+}
+#sky{position:absolute;inset:0;width:100%;height:100%;display:block}
+#scrim{
+  position:absolute;left:0;right:0;bottom:0;height:56%;pointer-events:none;
+  background:linear-gradient(to top,rgba(5,6,12,.92) 0%,rgba(5,6,12,.66) 44%,rgba(5,6,12,0) 100%);
+  transition:opacity .5s ease;
+}
+#scrim.off{opacity:0}
+
+/* 위쪽 점수 */
+#hud{position:absolute;top:0;left:var(--colx);width:var(--colw);padding:14px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+#scorebox{display:flex;flex-direction:column;gap:3px;min-width:0}
+#scorebox[hidden]{display:none}
+#score{font-weight:800;font-size:clamp(40px,11vmin,64px);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;text-shadow:0 2px 18px rgba(5,6,12,.55)}
+#score.bump{animation:bump .22s ease-out}
+@keyframes bump{0%{transform:scale(1.18);color:rgb(var(--acc))}100%{transform:scale(1)}}
+#stage{font-size:13.5px;color:var(--mist);letter-spacing:.01em;word-break:keep-all;text-shadow:0 1px 8px rgba(5,6,12,.7)}
+#combo{font-family:var(--display);font-size:30px;line-height:1;color:rgb(var(--acc));min-height:30px;text-shadow:0 2px 12px rgba(5,6,12,.6)}
+.right{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#snd,#mus,.ghost{
+  pointer-events:auto;font:600 13px/1 var(--body);color:var(--paper);
+  background:rgba(5,6,12,.42);border:1px solid rgba(244,236,216,.28);border-radius:999px;
+  padding:10px 14px;min-height:40px;cursor:pointer;backdrop-filter:blur(6px);
+}
+#snd:hover,#mus:hover,.ghost:hover{border-color:rgba(244,236,216,.6)}
+#moon{font-size:12.5px;font-weight:600;color:var(--ink);background:var(--paper);border-radius:999px;padding:6px 11px;box-shadow:0 0 18px rgba(244,236,216,.45)}
+#moon[hidden]{display:none}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+
+/* 제목·고르기·결과 */
+.panel{
+  position:absolute;left:calc(var(--colx) + 22px);bottom:clamp(18px,6%,56px);
+  width:min(calc(var(--colw) - 44px),400px);
+  display:flex;flex-direction:column;align-items:flex-start;gap:11px;pointer-events:none;
+}
+.panel[hidden],#title[hidden]{display:none}
+.panel.top{top:clamp(14px,3.5%,30px);bottom:auto}
+.titlerow{display:flex;align-items:flex-end;gap:14px}
+h1{
+  font-family:var(--display);font-weight:400;color:var(--paper);
+  font-size:clamp(64px,min(25vw,17vh),136px);line-height:.78;letter-spacing:-.01em;
+  text-shadow:0 0 34px rgba(242,198,109,.35),0 3px 0 rgba(5,6,12,.5);
+}
+h1 em{font-style:normal;color:var(--gold)}
+.seal{
+  font-family:var(--display);font-size:clamp(20px,5.4vmin,30px);line-height:.92;color:#fff3e4;text-align:center;
+  background:var(--seal);border-radius:5px;padding:7px 7px 5px;margin-bottom:10px;
+  box-shadow:inset 0 0 0 1.5px rgba(255,243,228,.5),0 4px 18px rgba(216,67,47,.35);transform:rotate(-3deg);
+}
+.how{font-size:clamp(14.5px,4vmin,17px);line-height:1.5;color:var(--paper);max-width:22em;text-wrap:balance;word-break:keep-all}
+#chips{display:flex;gap:4px;width:100%;pointer-events:auto}
+.chip{
+  flex:1 1 0;min-width:0;max-width:44px;height:44px;border-radius:6px;cursor:pointer;position:relative;
+  font:600 15px/1 var(--body);color:var(--paper);padding:0 0 7px;
+  background:rgba(5,6,12,.5);border:1px solid rgba(244,236,216,.3);
+}
+.chip i{position:absolute;left:0;right:0;bottom:4px;font:normal 8px/1 var(--body);letter-spacing:1.5px;color:var(--gold)}
+.chip[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.chip[aria-pressed="true"] i{color:var(--ink)}
+.chip:disabled{opacity:.3;cursor:default}
+#sdesc{font-size:13.5px;line-height:1.45;color:var(--mist);word-break:keep-all;min-height:1.45em}
+#sdesc b{color:var(--paper);font-weight:600}
+.cta{
+  font:800 clamp(16px,4.4vmin,19px)/1 var(--body);color:var(--ink);background:var(--gold);
+  border:0;border-radius:6px;padding:15px 22px;pointer-events:auto;cursor:pointer;
+  box-shadow:0 6px 26px rgba(242,198,109,.35);animation:breathe 1.9s ease-in-out infinite;
+}
+@keyframes breathe{50%{box-shadow:0 6px 40px rgba(242,198,109,.62);transform:translateY(-2px)}}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#revive{pointer-events:auto;cursor:pointer;font:700 15px/1 var(--body);color:var(--gold);background:rgba(242,198,109,.1);border:1px solid rgba(242,198,109,.55);border-radius:6px;padding:13px 18px}
+#revive[hidden]{display:none}
+
+#why{font-family:var(--display);font-size:clamp(44px,min(14vw,10.5vh),74px);line-height:.92;color:var(--paper);text-shadow:0 3px 0 rgba(5,6,12,.5);word-break:keep-all}
+.final{display:flex;align-items:baseline;gap:8px}
+#fscore{font-weight:800;font-size:clamp(60px,min(21vw,16vh),108px);line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--gold)}
+.unit{font-size:22px;font-weight:600;color:var(--mist)}
+#rate{font-size:34px;line-height:1;letter-spacing:6px;color:var(--gold);text-shadow:0 0 22px rgba(242,198,109,.5)}
+#rate[hidden]{display:none}
+#rate s{text-decoration:none;color:rgba(244,236,216,.22);text-shadow:none}
+#frec{font-size:15.5px;font-weight:600}
+#frec.new{color:#fff3e4;background:#b83221;border-radius:4px;padding:5px 10px}
+#fmeta{font-size:13.5px;color:var(--mist);line-height:1.5;word-break:keep-all}
+
+#hint{
+  position:absolute;left:var(--colx);width:var(--colw);top:23%;text-align:center;pointer-events:none;
+  font-size:clamp(15px,4.2vmin,18px);font-weight:600;color:var(--paper);padding:0 22px;word-break:keep-all;text-wrap:balance;
+  text-shadow:0 2px 14px rgba(5,6,12,.85),0 0 3px rgba(5,6,12,.9);transition:opacity .35s ease;
+}
+#hint.off{opacity:0}
+
+@media (max-height:520px){ .how{display:none} .panel{gap:8px} }
+@media (prefers-reduced-motion:reduce){ .cta,#score.bump{animation:none} }
+</style>
+  <script type="module" crossorigin src="./assets/index-B15xkOHg.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BBQsrYF8.css">
+</head>
+<body>
+<canvas id="sky" role="img" aria-label="별 건너기 놀이 화면"></canvas>
+<div id="scrim"></div>
+
+<div id="hud">
+  <div id="scorebox" hidden>
+    <div id="score">0</div>
+    <div id="stage"></div>
+    <div id="combo" aria-live="polite"></div>
+  </div>
+  <div class="right">
+    <button id="snd" type="button" aria-pressed="true">소리 켬</button>
+    <button id="mus" type="button" aria-pressed="true">음악 켬</button>
+    <div id="moon" hidden>달빛 1</div>
+  </div>
+</div>
+
+<p id="hint" class="off"></p>
+
+<section id="title" aria-label="시작 화면">
+ <div class="panel top">
+  <div class="titlerow">
+    <h1><em>별</em><br>건너기</h1>
+    <div class="seal" aria-hidden="true">더<br>몽</div>
+  </div>
+ </div>
+ <div class="panel">
+  <p class="how">불씨가 별 둘레를 돈다. 화면을 누르면 곧게 날아가 다음 별에 붙는다.</p>
+  <div id="chips" role="group" aria-label="하늘 고르기"></div>
+  <p id="sdesc"></p>
+  <button id="go" class="cta" type="button">첫째 하늘 시작</button>
+ </div>
+</section>
+
+<section id="over" class="panel" aria-label="결과" hidden>
+  <p id="why"></p>
+  <div id="rate" hidden></div>
+  <div class="final"><span id="fscore">0</span><span class="unit">점</span></div>
+  <p id="frec"></p>
+  <p id="fmeta"></p>
+  <button id="revive" class="ghost" type="button" hidden>광고 보고 이어하기</button>
+  <div class="row">
+    <button id="again" class="cta" type="button" aria-describedby="why fscore frec">다시 하기</button>
+    <button id="home" class="ghost" type="button">처음 화면</button>
+  </div>
+</section>
+
+
+</body>
+</html>
